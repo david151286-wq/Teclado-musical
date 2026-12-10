@@ -26,7 +26,7 @@ button.act{background:var(--ac);border-color:var(--ac);color:#fff}
 <div class="row">
 
  <label>Volume <input type="range" id="vol" min="0" max="1" step=".01" value=".8"></label>
- <label>Reverb <input type="range" id="rev" min="0" max=".6" step=".01" value=".2"></label>
+ <label>Reverb <input type="range" id="rev" min="0" max=".6" step=".01" value=".12"></label>
  <button id="lbl" class="act">Rótulos</button>
 </div>
 <div class="row">
@@ -38,14 +38,14 @@ button.act{background:var(--ac);border-color:var(--ac);color:#fff}
 <div class="kb" id="kb"></div>
 <button class="ped" id="ped">Pedal de sustain (segure)</button>
 <script>
-const $=s=>document.querySelector(s);let ctx,bus,wg,master,cur=0,oct=3,sustain=false,voices={},held=new Set,lit={},keyEls={},noise;
+const $=s=>document.querySelector(s);let cvN,rvOn,ctx,bus,wg,master,cur=0,oct=3,sustain=false,voices={},held=new Set,lit={},keyEls={},noise;
 const I=[];function def(n,off,g,f){I.push({n,off,g,f})}
 function init(){if(ctx){if(ctx.state!=='running')ctx.resume();return}
  ctx=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'balanced'});const comp=ctx.createDynamicsCompressor();
  master=ctx.createGain();master.gain.value=$('#vol').value;bus=ctx.createGain();bus.gain.value=.7;comp.threshold.value=-20;comp.ratio.value=6;bus.connect(comp);
- const cv=ctx.createConvolver(),L=ctx.sampleRate*1.4|0,ib=ctx.createBuffer(1,L,ctx.sampleRate);
+ const cv=ctx.createConvolver(),L=ctx.sampleRate*.9|0,ib=ctx.createBuffer(1,L,ctx.sampleRate);
  for(let c=0;c<1;c++){const d=ib.getChannelData(c);for(let i=0;i<L;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/L,3)}
- cv.buffer=ib;wg=ctx.createGain();wg.gain.value=$('#rev').value;bus.connect(cv);cv.connect(wg);wg.connect(comp);comp.connect(master);master.connect(ctx.destination);
+ cv.buffer=ib;wg=ctx.createGain();wg.gain.value=$('#rev').value;cvN=cv;rvOn=+$('#rev').value>0;if(rvOn)bus.connect(cv);cv.connect(wg);wg.connect(comp);comp.connect(master);const pre=ctx.createGain(),sc=ctx.createWaveShaper(),cr=new Float32Array(2048);pre.gain.value=.5;for(let i=0;i<2048;i++)cr[i]=Math.tanh((i/1024-1)*2);sc.curve=cr;master.connect(pre);pre.connect(sc);sc.connect(ctx.destination);
  noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);const n=noise.getChannelData(0);for(let i=0;i<n.length;i++)n[i]=Math.random()*2-1}
 function osc(f,g,o){const t=ctx.currentTime,e=ctx.createGain(),fl=ctx.createBiquadFilter(),S=[];
  fl.type='lowpass';fl.frequency.value=o.lp||8000;fl.Q.value=o.q||.7;
@@ -53,9 +53,9 @@ function osc(f,g,o){const t=ctx.currentTime,e=ctx.createGain(),fl=ctx.createBiqu
  if(lfo){lfo.frequency.value=5.2;lg.gain.setValueAtTime(0,t);lg.gain.setTargetAtTime(o.vib,t+.25,.3);lfo.connect(lg);lfo.start(t);S.push(lfo)}
  const te=o.tau?o.tau*Math.pow(Math.min(Math.max(262/f,.35),2.5),.6):0;for(const[ty,r,a,dt,k]of o.p){const s=ctx.createOscillator(),x=ctx.createGain();if(ty[0]==='p')s.setPeriodicWave(pw(+ty.slice(1)/100));else s.type=ty;s.frequency.value=f*r;s.detune.value=dt||0;x.gain.value=a;if(k&&te)x.gain.setTargetAtTime(0,t+.005,te*k);s.connect(x);x.connect(fl);if(lg)lg.connect(s.detune);s.start(t);S.push(s)}
  if(o.br){const s=ctx.createBufferSource(),bp=ctx.createBiquadFilter(),x=ctx.createGain();s.buffer=noise;s.loop=true;bp.type='bandpass';bp.frequency.value=f*2;bp.Q.value=2;x.gain.value=o.br;s.connect(bp);bp.connect(x);x.connect(fl);s.start(t);S.push(s)}
- if(o.bits){const sh=ctx.createWaveShaper(),n=2**o.bits,c=new Float32Array(1024);for(let i=0;i<1024;i++)c[i]=Math.round((i/512-1)*n/2)/(n/2);sh.curve=c;fl.connect(sh);sh.connect(e)}else fl.connect(e);e.connect(bus);const a=o.a||.005;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+a);
+ if(o.bits){const sh=ctx.createWaveShaper(),n=2**o.bits,c=new Float32Array(1024);for(let i=0;i<1024;i++)c[i]=Math.round((i/512-1)*n/2)/(n/2);sh.curve=c;fl.connect(sh);sh.connect(e)}else fl.connect(e);const rg=ctx.createGain();e.connect(rg);rg.connect(bus);const a=Math.max(o.a||.005,.006);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+a);
  if(o.tau){e.gain.setTargetAtTime(g*(o.s||0),t+a,te);if(!o.s)S.forEach(s=>{try{s.stop(t+a+te*8)}catch(x){}})}
- return{e,S,r:o.r||.3}}
+ S[0].onended=()=>{try{rg.disconnect()}catch(x){}};return{e:rg,S,r:o.r||.3}}
 const cache={};
 function pluck(f,g,o){const sr=ctx.sampleRate,N=Math.round(sr/f),key=o.id+N;let b=cache[key];
  if(!b){const L=sr*3|0,buf=ctx.createBuffer(1,L,sr),d=buf.getChannelData(0),ln=new Float32Array(N);
@@ -66,7 +66,7 @@ function pluck(f,g,o){const sr=ctx.sampleRate,N=Math.round(sr/f),key=o.id+N;let 
  const t=ctx.currentTime,s=ctx.createBufferSource(),fl=ctx.createBiquadFilter(),e=ctx.createGain();
  s.buffer=b.buf;s.playbackRate.value=f/b.f;fl.type='lowpass';fl.frequency.value=o.lp;let last=s;
  if(o.dist){const sh=ctx.createWaveShaper(),c=new Float32Array(256);for(let i=0;i<256;i++)c[i]=Math.tanh((i/128-1)*o.dist);sh.curve=c;s.connect(sh);last=sh}
- last.connect(fl);fl.connect(e);e.connect(bus);e.gain.value=g;s.start(t);return{e,S:[s],r:o.r||.25}}
+ last.connect(fl);fl.connect(e);const rg=ctx.createGain();e.connect(rg);rg.connect(bus);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+.004);e.gain.setTargetAtTime(0,t+2.2,.15);s.start(t);s.onended=()=>{try{rg.disconnect()}catch(x){}};return{e:rg,S:[s],r:o.r||.25}}
 def('Piano',0,.5,(f,g)=>osc(f,g,{p:[['triangle',1,.7],['sine',2,.3,0,.5],['sine',3,.15,0,.35],['sine',4,.07,0,.25],['sine',1.004,.3]],tau:.9,lp:6000,r:.35}));
 def('Piano elétrico',0,.5,(f,g)=>osc(f,g,{p:[['sine',1,.8],['sine',2,.1],['sine',7,.04]],tau:1.5,lp:5000,r:.3}));
 def('Piano brilhante',0,.45,(f,g)=>osc(f,g,{p:[['sawtooth',1,.35],['sine',2,.3,0,.5],['sine',3,.2,0,.35],['sine',5,.08,0,.2]],tau:.8,lp:9000,r:.3}));
@@ -92,7 +92,7 @@ function choir(f,g,fm){const t=ctx.currentTime,e=ctx.createGain(),m=ctx.createGa
  lfo.frequency.value=5.5;lg.gain.setValueAtTime(0,t);lg.gain.setTargetAtTime(14,t+.3,.4);lfo.connect(lg);lfo.start(t);S.push(lfo);
  [-14,-5,5,14].forEach(d=>{const s=ctx.createOscillator();s.type='sawtooth';s.frequency.value=f;s.detune.value=d;lg.connect(s.detune);s.connect(m);s.start(t);S.push(s)});
  fm.forEach((fr,i)=>{const b=ctx.createBiquadFilter(),x=ctx.createGain();b.type='bandpass';b.frequency.value=fr;b.Q.value=i?8:5;x.gain.value=[1,.6,.3][i];m.connect(b);b.connect(x);x.connect(e)});
- e.connect(bus);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+.25);return{e,S,r:.5}}
+ const rg=ctx.createGain();e.connect(rg);rg.connect(bus);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+.25);S[0].onended=()=>{try{rg.disconnect()}catch(x){}};return{e:rg,S,r:.5}}
 def('Coro (Ah)',0,.6,(f,g)=>choir(f,g,[800,1150,2900]));
 def('Coro (Oh)',0,.7,(f,g)=>choir(f,g,[450,800,2830]));
 def('Coro (Ee)',0,.7,(f,g)=>choir(f,g,[270,2300,3000]));
@@ -103,7 +103,7 @@ def('16-bit Lead',0,.25,(f,g)=>osc(f,g,{p:[['p25',1,.6,-6],['sawtooth',1,.4,6]],
 def('16-bit Sino FM',0,.45,(f,g)=>osc(f,g,{p:[['sine',1,.8],['sine',3.5,.3],['sine',7.1,.1]],a:.002,tau:.8,lp:9000,r:.3}));
 def('16-bit Baixo',-12,.4,(f,g)=>osc(f,g,{p:[['sawtooth',1,.6],['p50',1,.4]],a:.005,tau:.35,s:.5,lp:1200,q:3,r:.08}));
 function mark(m,d){lit[m]=(lit[m]||0)+d;keyEls[m]&&keyEls[m].classList.toggle('on',lit[m]>0)}
-function on(id,m){init();if(voices[id])off(id);const o=I[cur],iv=CH[chord];voices[id]=iv.map(x=>{const f=440*2**((m+x+o.off-69)/12),v=o.f(f,iv.length>1?o.g/1.6:o.g);v.m=m+x;mark(m+x,1);return v});const ks=Object.keys(voices);if(ks.length>20)off(ks[0]);if(held.size>24){const v=held.values().next().value;held.delete(v);rel(v)}rec(1,id,m)}
+function on(id,m){init();if(voices[id])off(id);const o=I[cur],iv=CH[chord];voices[id]=iv.map(x=>{const f=440*2**((m+x+o.off-69)/12),v=o.f(f,iv.length>1?o.g/1.6:o.g);v.m=m+x;mark(m+x,1);return v});const ks=Object.keys(voices);if(ks.length>14)off(ks[0]);if(held.size>16){const v=held.values().next().value;held.delete(v);rel(v)}rec(1,id,m)}
 function rel(v){const t=ctx.currentTime;v.e.gain.cancelScheduledValues(t);v.e.gain.setValueAtTime(v.e.gain.value,t);v.e.gain.setTargetAtTime(0,t,v.r/3);v.S.forEach(s=>{try{s.stop(t+v.r*2.5)}catch(e){}})}
 function off(id){const a=voices[id];if(!a)return;delete voices[id];a.forEach(v=>{mark(v.m,-1);sustain?held.add(v):rel(v)});rec(0,id)}
 function setSus(b){sustain=b;$('#sus').classList.toggle('act',b);$('#ped').classList.toggle('act',b);if(!b){held.forEach(rel);held.clear()}}
@@ -134,7 +134,7 @@ function pick(i){cur=i;$('#isel').value=i}
 I.forEach((o,i)=>{const b=document.createElement('option');b.value=i;b.textContent=o.n;$('#isel').appendChild(b)});$('#isel').onchange=e=>{init();pick(+e.target.value)};
 $('#dn').onclick=()=>shift(-1);$('#up').onclick=()=>shift(1);$('#sus').onclick=()=>setSus(!sustain);const pd=$('#ped');pd.addEventListener('pointerdown',e=>{e.preventDefault();init();pd.setPointerCapture(e.pointerId);setSus(true)});['pointerup','pointercancel'].forEach(t=>pd.addEventListener(t,()=>setSus(false)));
 $('#lbl').onclick=e=>{e.target.classList.toggle('act');kbEl.classList.toggle('nolb')};
-$('#vol').oninput=e=>master&&(master.gain.value=e.target.value);$('#rev').oninput=e=>wg&&(wg.gain.value=e.target.value);
+$('#vol').oninput=e=>master&&(master.gain.value=e.target.value);$('#rev').oninput=e=>{if(!wg)return;wg.gain.value=e.target.value;if(+e.target.value>0){if(!rvOn){bus.connect(cvN);rvOn=true}}else if(rvOn){bus.disconnect(cvN);rvOn=false}};
 const CH=[[0],[0,4,7],[0,3,7],[0,4,7,10],[0,3,7,10],[0,7,12]];let chord=0;$('#ch').onchange=e=>chord=+e.target.value;
 let recOn=false,ev=[],t0=0,tm=[],playing=false;
 function rec(k,id,m){if(recOn&&id[0]!=='R')ev.push({t:performance.now()-t0,k,id,m,i:cur,c:chord})}
